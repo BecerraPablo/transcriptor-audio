@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transcriptor de audios</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: herramienta de trabajo, directa, tranquila.
+IDEA: una cinta de grabación: el audio entra, sale el texto en renglones con hora.
+PICTURE: la lista de segmentos es la herramienta misma, con chips de hablante.
+COLOUR and TYPE: fondo hielo, tinta profunda, un rosa fuerte de acento; Space Grotesk + Inter.
+LAYOUT: una columna; carga arriba, resultado abajo, barra de acciones fija.
+*/
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--card:light-dark(#ffffff,#0c3242);--ink:light-dark(#06222e,#e6f4f9);--mut:light-dark(#4a6b78,#8fb3c2);--line:light-dark(#b9dbe6,#1d4c5e);--acc:#ff2e7e;--a:light-dark(#06222e,#dff1f7);--b:#ff2e7e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+main{max-width:860px;margin:0 auto;padding:clamp(20px,4vw,48px) max(4vw,16px) 120px}
+h1{font:700 clamp(30px,6vw,46px)/1.05 'Space Grotesk',sans-serif;margin:0 0 8px;text-wrap:balance}
+.sub{color:var(--mut);margin:0 0 24px;max-width:60ch}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:26px 16px;text-align:center;cursor:pointer;transition:border-color .2s}
+.drop.on,.drop:hover{border-color:var(--acc)}
+.drop b{display:block;font:500 19px 'Space Grotesk',sans-serif}
+.drop span{color:var(--mut);font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:14px}
+label{display:block;font-size:13px;color:var(--mut);margin-bottom:4px}
+select,input[type=text]{width:100%;font:16px Inter,sans-serif;padding:10px 12px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+button{font:600 16px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.go{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,.drop:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+audio{width:100%;margin-top:14px}
+.stat{margin-top:14px;font-size:14px;color:var(--mut)}
+.bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-top:6px}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+.bar.ind i{width:30%;animation:sl 1.2s infinite ease-in-out}
+@keyframes sl{0%{transform:translateX(-100%)}100%{transform:translateX(340%)}}
+@media (prefers-reduced-motion:reduce){.bar.ind i{animation:none;width:100%;opacity:.5}}
+.live{margin-top:12px;font-size:15px;white-space:pre-wrap;color:var(--mut);max-height:180px;overflow:auto}
+h2{font:700 24px/1.2 'Space Grotesk',sans-serif;margin:32px 0 6px}
+.hint{color:var(--mut);font-size:14px;margin:0 0 12px}
+.names{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.seg{display:grid;grid-template-columns:64px 110px 1fr;gap:10px;align-items:start;padding:10px 0;border-top:1px solid var(--line)}
+.t{font:500 14px 'Space Grotesk',monospace;color:var(--mut);background:none;border:0;padding:4px 0;min-height:32px;text-align:left;white-space:nowrap}
+.chip{min-height:34px;padding:0 10px;font-size:13px;border-radius:999px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip.A{background:var(--a);color:var(--bg);border-color:var(--a)}
+.chip.B{background:var(--b);color:#fff;border-color:var(--b)}
+.txt{outline:none;padding:4px 0}
+.txt:focus{background:var(--bg);border-radius:6px}
+@media(max-width:600px){.seg{grid-template-columns:56px 1fr}.seg .txt{grid-column:1/-1}.names{grid-template-columns:1fr}}
+.dock{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px max(4vw,16px);display:none}
+.dock.show{display:block}
+.dock .row{margin:0;max-width:860px;margin-inline:auto}
+.toast{color:var(--acc);font-size:14px;font-weight:600}
+.err{color:var(--acc);font-weight:600}
+.foot{color:var(--mut);font-size:13px;margin-top:28px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Transcriptor de audios</h1>
+  <p class="sub">Subí un audio (WhatsApp, m4a, mp3, ogg, wav) y se transcribe con Whisper <strong>dentro de tu navegador</strong>: el audio no se sube a ningún servidor.</p>
+
+  <section class="card">
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Elegir archivo de audio">
+      <b id="dropT">Tocá para elegir un audio</b>
+      <span id="dropS">o arrastralo acá</span>
+    </div>
+    <input type="file" id="file" accept="audio/*,video/*,.m4a,.opus,.ogg" hidden>
+    <audio id="player" controls hidden></audio>
+
+    <div class="grid">
+      <div>
+        <label for="model">Modelo</label>
+        <select id="model">
+          <option value="onnx-community/whisper-base">Rápido · base (~80 MB)</option>
+          <option value="onnx-community/whisper-small" selected>Equilibrado · small (~250 MB)</option>
+          <option value="onnx-community/whisper-large-v3-turbo">Máxima calidad · large-v3-turbo (~800 MB, ideal PC con WebGPU)</option>
+        </select>
+      </div>
+      <div>
+        <label for="lang">Idioma</label>
+        <select id="lang">
+          <option value="spanish" selected>Español</option>
+          <option value="english">Inglés</option>
+          <option value="portuguese">Portugués</option>
+          <option value="">Detectar automáticamente</option>
+        </select>
+      </div>
+    </div>
+    <div class="row">
+      <button class="go" id="run" disabled>Transcribir</button>
+      <span class="stat" id="dev"></span>
+    </div>
+    <div id="prog" hidden>
+      <div class="stat" id="stat">Preparando…</div>
+      <div class="bar" id="bar"><i></i></div>
+      <div class="live" id="live"></div>
+    </div>
+  </section>
+
+  <section id="res" hidden>
+    <h2>Transcripción</h2>
+    <p class="hint">Tocá el chip de cada renglón para asignar quién habla (A → B → sin asignar). Tocá la hora para escuchar ese tramo. El texto se puede corregir tocándolo.</p>
+    <div class="names">
+      <div><label for="nA">Persona A</label><input type="text" id="nA" value="Persona A"></div>
+      <div><label for="nB">Persona B</label><input type="text" id="nB" value="Persona B"></div>
+    </div>
+    <div id="segs"></div>
+  </section>
+
+  <p class="foot">La primera vez descarga el modelo (queda guardado en el navegador para la próxima). En celular conviene el modelo base o small.</p>
+</main>
+
+<div class="dock" id="dock">
+  <div class="row">
+    <button class="go" id="copy">Copiar texto</button>
+    <button id="dl">Descargar .txt</button>
+    <button id="all">Alternar A/B automático</button>
+    <span class="toast" id="toast"></span>
+  </div>
+</div>
+
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (s) => { s = Math.max(0, s || 0); const m = Math.floor(s / 60), x = Math.floor(s % 60); return m + ':' + String(x).padStart(2, '0'); };
+
+let file = null, segs = [], worker = null, t0 = 0, timer = null;
+const hasGPU = !!navigator.gpu;
+$('dev').textContent = hasGPU ? 'WebGPU disponible: usa la placa de video' : 'Sin WebGPU: usa CPU (más lento)';
+
+try { const s = JSON.parse(localStorage.getItem('tr-names') || 'null'); if (s) { $('nA').value = s[0]; $('nB').value = s[1]; } } catch (e) {}
+try { const m = localStorage.getItem('tr-model'); if (m) $('model').value = m; } catch (e) {}
+
+function pick(f) {
+  if (!f) return;
+  file = f;
+  $('dropT').textContent = f.name;
+  $('dropS').textContent = (f.size / 1048576).toFixed(1) + ' MB · tocá para cambiar';
+  const p = $('player'); p.src = URL.createObjectURL(f); p.hidden = false;
+  $('run').disabled = false;
+}
+$('drop').onclick = () => $('file').click();
+$('drop').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } };
+$('file').onchange = (e) => pick(e.target.files[0]);
+['dragover', 'dragenter'].forEach((ev) => $('drop').addEventListener(ev, (e) => { e.preventDefault(); $('drop').classList.add('on'); }));
+['dragleave', 'drop'].forEach((ev) => $('drop').addEventListener(ev, (e) => { e.preventDefault(); $('drop').classList.remove('on'); }));
+$('drop').addEventListener('drop', (e) => pick(e.dataTransfer.files[0]));
+
+async function decode(f) {
+  const buf = await f.arrayBuffer();
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const ab = await ctx.decodeAudioData(buf);
+  ctx.close();
+  const len = Math.ceil(ab.duration * 16000);
+  const off = new OfflineAudioContext(1, len, 16000);
+  const src = off.createBufferSource(); src.buffer = ab; src.connect(off.destination); src.start();
+  const r = await off.startRendering();
+  return r.getChannelData(0);
+}
+
+function setStat(t) { $('stat').textContent = t; }
+function bar(p) { const b = $('bar'); if (p == null) { b.classList.add('ind'); b.firstElementChild.style.width = ''; } else { b.classList.remove('ind'); b.firstElementChild.style.width = (p * 100).toFixed(1) + '%'; } }
+
+$('run').onclick = async () => {
+  if (!file) return;
+  try { localStorage.setItem('tr-model', $('model').value); } catch (e) {}
+  $('run').disabled = true; $('prog').hidden = false; $('live').textContent = ''; bar(null);
+  setStat('Leyendo audio…');
+  let audio;
+  try { audio = await decode(file); }
+  catch (e) { setStat(''); $('stat').innerHTML = '<span class="err">No pude leer ese formato en este navegador. Probá con Chrome o convertí a mp3.</span>'; $('run').disabled = false; return; }
+  const dur = audio.length / 16000;
+  if (!worker) worker = new Worker('worker.js', { type: 'module' });
+  t0 = 0; clearInterval(timer);
+  worker.onmessage = (e) => {
+    const m = e.data;
+    if (m.type === 'download') { const mb = (x) => (x / 1048576).toFixed(0); setStat('Descargando modelo: ' + mb(m.loaded) + ' / ' + mb(m.total) + ' MB'); bar(m.loaded / m.total); }
+    else if (m.type === 'status') {
+      setStat(m.text + (m.device ? ' (' + (m.device === 'webgpu' ? 'GPU' : 'CPU') + ')' : ''));
+      if (m.text.startsWith('Transcribiendo')) {
+        bar(null); t0 = performance.now();
+        timer = setInterval(() => setStat('Transcribiendo ' + fmt(dur) + ' de audio… ' + fmt((performance.now() - t0) / 1000) + ' transcurrido'), 1000);
+      }
+    }
+    else if (m.type === 'partial') { const l = $('live'); l.textContent += m.text; l.scrollTop = l.scrollHeight; }
+    else if (m.type === 'done') {
+      clearInterval(timer);
+      setStat('Listo en ' + fmt((performance.now() - t0) / 1000) + '.'); bar(1);
+      segs = (m.result.chunks || [{ text: m.result.text, timestamp: [0, dur] }])
+        .map((c) => ({ t: c.timestamp[0] ?? 0, e: c.timestamp[1] ?? dur, text: c.text.trim(), sp: '' }))
+        .filter((s) => s.text);
+      render(); $('run').disabled = false;
+    }
+    else if (m.type === 'error') { clearInterval(timer); $('stat').innerHTML = '<span class="err">Error: ' + esc(m.text) + '</span>'; $('run').disabled = false; }
+  };
+  worker.postMessage({ audio, model: $('model').value, language: $('lang').value, device: hasGPU ? 'webgpu' : 'wasm' }, [audio.buffer]);
+};
+
+const nm = (sp) => sp === 'A' ? ($('nA').value || 'Persona A') : sp === 'B' ? ($('nB').value || 'Persona B') : 'Sin asignar';
+
+function render() {
+  $('res').hidden = segs.length === 0;
+  $('dock').classList.toggle('show', segs.length > 0);
+  $('segs').innerHTML = segs.map((s, i) =>
+    '<div class="seg"><button class="t" data-i="' + i + '">' + fmt(s.t) + '</button>' +
+    '<button class="chip ' + s.sp + '" data-c="' + i + '">' + esc(nm(s.sp)) + '</button>' +
+    '<div class="txt" contenteditable="true" data-x="' + i + '">' + esc(s.text) + '</div></div>').join('');
+}
+
+$('segs').addEventListener('click', (e) => {
+  const t = e.target.closest('[data-i]'), c = e.target.closest('[data-c]');
+  if (t) { const p = $('player'); p.currentTime = segs[+t.dataset.i].t; p.play().catch(() => {}); }
+  if (c) { const s = segs[+c.dataset.c]; s.sp = s.sp === '' ? 'A' : s.sp === 'A' ? 'B' : ''; c.className = 'chip ' + s.sp; c.textContent = nm(s.sp); }
+});
+$('segs').addEventListener('input', (e) => { const x = e.target.closest('[data-x]'); if (x) segs[+x.dataset.x].text = x.textContent; });
+['nA', 'nB'].forEach((id) => $(id).addEventListener('input', () => {
+  try { localStorage.setItem('tr-names', JSON.stringify([$('nA').value, $('nB').value])); } catch (e) {}
+  document.querySelectorAll('.chip').forEach((c) => { c.textContent = nm(segs[+c.dataset.c].sp); });
+}));
+$('all').onclick = () => { segs.forEach((s, i) => { s.sp = i % 2 ? 'B' : 'A'; }); render(); };
+
+function output() {
+  const anyS = segs.some((s) => s.sp);
+  if (!anyS) return segs.map((s) => '[' + fmt(s.t) + '] ' + s.text).join('\n');
+  const out = []; let cur = null;
+  for (const s of segs) {
+    const who = s.sp ? nm(s.sp) : '¿?';
+    if (cur && cur.who === who) cur.text += ' ' + s.text;
+    else { cur = { who, t: s.t, text: s.text }; out.push(cur); }
+  }
+  return out.map((o) => '[' + fmt(o.t) + '] ' + o.who + ': ' + o.text).join('\n\n');
+}
+function toast(t) { $('toast').textContent = t; setTimeout(() => { $('toast').textContent = ''; }, 2000); }
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(output()); toast('Copiado'); }
+  catch (e) { toast('No se pudo copiar'); }
+};
+$('dl').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([output()], { type: 'text/plain;charset=utf-8' }));
+  a.download = (file ? file.name.replace(/\.[^.]+$/, '') : 'transcripcion') + '.txt';
+  a.click();
+};
+}
+</script>
+</body>
+</html>
